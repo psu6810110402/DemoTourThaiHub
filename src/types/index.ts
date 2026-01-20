@@ -24,10 +24,24 @@ export interface PackageTour extends BaseTour {
 
 export type Tour = OneDayTour | PackageTour;
 
+// Tour Schedule (รอบทัวร์)
+export interface TourSchedule {
+  id: string;
+  tourId: string;
+  startDate: string;        // วันเริ่มต้น
+  endDate: string;          // วันสิ้นสุด (เหมือน startDate สำหรับ One Day)
+  maxSeats: number;         // ที่นั่งทั้งหมดในรอบนี้
+  bookedSeats: number;      // ที่นั่งที่ถูกจองแล้ว
+  price?: number;           // ราคาเฉพาะรอบ (ถ้าไม่ระบุใช้ราคาทัวร์)
+  hotelInfo?: string;       // ข้อมูลโรงแรมเฉพาะรอบ (Package)
+  status: 'OPEN' | 'FULL' | 'CLOSED';
+}
+
 // Booking Types
 export interface Booking {
   id: string;
   tourId: string;
+  scheduleId: string;       // อ้างอิงรอบที่จอง
   tourName: string;
   customerId: string;
   customerName: string;

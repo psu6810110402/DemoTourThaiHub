@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Calendar, Users, Clock, Truck, CreditCard, ChevronRight } from 'lucide-react';
 import Navbar from '../components/Navbar';
-import { getTourById, PROMO_CODES, BOOKINGS_DATA } from '../data';
+import { getTourById, PROMO_CODES, BOOKINGS_DATA, getAvailableSchedules, bookScheduleSeats } from '../data';
 import { formatPrice, formatDate } from '../utils/helpers';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
-import type { PromoCode } from '../types';
+import type { PromoCode, TourSchedule } from '../types';
 
 export default function BookingPage() {
   const { id } = useParams();
@@ -16,11 +16,17 @@ export default function BookingPage() {
   
   const tour = getTourById(id || '');
   const [step, setStep] = useState(1);
-  const [travelDate, setTravelDate] = useState(tour?.type === 'PACKAGE' ? tour.startDate : '');
+  const [selectedSchedule, setSelectedSchedule] = useState<TourSchedule | null>(null);
   const [promo, setPromo] = useState<PromoCode | null>(null);
   const [promoInput, setPromoInput] = useState('');
   const [paymentDone, setPaymentDone] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'promptpay' | 'card' | 'bank'>('promptpay');
+  
+  // Get available schedules for this tour
+  const availableSchedules = useMemo(() => {
+    if (!tour) return [];
+    return getAvailableSchedules(tour.id);
+  }, [tour]);
   
   // Booker contact information (main contact only)
   const [contactPhone, setContactPhone] = useState(user?.phone || '');
@@ -38,9 +44,10 @@ export default function BookingPage() {
     { name: '', gender: 'male', allergies: '', type: 'adult' }
   ]);
   
-  // Add a new traveler
+  // Add a new traveler - check against selected schedule
   const addTraveler = (type: 'adult' | 'child' | 'infant') => {
-    if (travelers.length < tour!.availableSeats) {
+    const maxSeats = selectedSchedule ? (selectedSchedule.maxSeats - selectedSchedule.bookedSeats) : (tour?.maxSeats || 0);
+    if (travelers.length < maxSeats) {
       setTravelers([...travelers, { name: '', gender: 'male', allergies: '', type }]);
     }
   };
@@ -80,12 +87,29 @@ export default function BookingPage() {
   };
 
   const confirmPayment = () => {
+    if (!selectedSchedule) {
+      showToast('กรุณาเลือกรอบที่ต้องการเดินทาง', 'error');
+      return;
+    }
+    
+    // Lock seats immediately
+    bookScheduleSeats(selectedSchedule.id, totalTravelers);
+    
     BOOKINGS_DATA.push({
       id: 'booking-' + Date.now(),
-      tourId: tour.id, tourName: tour.name,
-      customerId: user?.id || '', customerName: travelers[0].name, customerPhone: contactPhone, customerEmail: contactEmail,
+      tourId: tour.id, 
+      scheduleId: selectedSchedule.id,
+      tourName: tour.name,
+      customerId: user?.id || '', 
+      customerName: travelers[0].name, 
+      customerPhone: contactPhone, 
+      customerEmail: contactEmail,
       customerGender: travelers[0].gender === 'male' ? 'MALE' : travelers[0].gender === 'female' ? 'FEMALE' : 'MALE',
-      travelDate, numberOfPeople: totalTravelers, totalPrice, status: 'PENDING', createdAt: new Date().toISOString()
+      travelDate: selectedSchedule.startDate, 
+      numberOfPeople: totalTravelers, 
+      totalPrice, 
+      status: 'PENDING', 
+      createdAt: new Date().toISOString()
     });
     setPaymentDone(true);
     showToast('จองสำเร็จ!', 'success');
@@ -272,22 +296,54 @@ export default function BookingPage() {
               
               {/* Date Selection */}
               <div className="date-section-shopee">
-                <label className="form-label">📅 วันเดินทาง</label>
-                {tour.type === 'PACKAGE' ? (
-                  <div className="date-fixed-shopee">
-                    <div className="date-badge">วันที่กำหนด</div>
-                    <p className="date-range">{formatDate(tour.startDate)} - {formatDate(tour.endDate)}</p>
-                    <p className="duration">{tour.durationDays} วัน {tour.durationDays - 1} คืน</p>
+                <label className="form-label">📅 เลือกรอบที่ต้องการเดินทาง</label>
+                
+                {availableSchedules.length === 0 ? (
+                  <div className="no-schedules" style={{ padding: '24px', textAlign: 'center', background: 'var(--gray-50)', borderRadius: '12px' }}>
+                    <p style={{ color: 'var(--gray-500)', marginBottom: '8px' }}>ไม่มีรอบที่เปิดให้จองในขณะนี้</p>
+                    <p style={{ fontSize: '0.875rem', color: 'var(--gray-400)' }}>กรุณาติดต่อเราเพื่อสอบถามรอบใหม่</p>
                   </div>
                 ) : (
-                  <div className="date-picker-shopee">
-                    <input 
-                      type="date" 
-                      className="form-input" 
-                      value={travelDate} 
-                      onChange={e => setTravelDate(e.target.value)} 
-                      min={new Date().toISOString().split('T')[0]} 
-                    />
+                  <div className="schedule-options">
+                    {availableSchedules.map(schedule => (
+                      <div 
+                        key={schedule.id} 
+                        className={`schedule-option ${selectedSchedule?.id === schedule.id ? 'selected' : ''}`}
+                        onClick={() => setSelectedSchedule(schedule)}
+                        style={{
+                          padding: '16px',
+                          border: selectedSchedule?.id === schedule.id ? '2px solid var(--primary-500)' : '2px solid var(--gray-200)',
+                          borderRadius: '12px',
+                          marginBottom: '8px',
+                          cursor: 'pointer',
+                          background: selectedSchedule?.id === schedule.id ? 'var(--primary-50)' : 'white',
+                          transition: 'all 0.2s ease'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontWeight: 600, color: 'var(--gray-800)', marginBottom: '4px' }}>
+                              📅 {formatDate(schedule.startDate)}
+                              {schedule.startDate !== schedule.endDate && ` - ${formatDate(schedule.endDate)}`}
+                            </div>
+                            <div style={{ fontSize: '0.875rem', color: 'var(--gray-500)' }}>
+                              👥 ว่าง {schedule.maxSeats - schedule.bookedSeats} ที่นั่ง
+                              {schedule.hotelInfo && <span> • 🏨 {schedule.hotelInfo}</span>}
+                            </div>
+                          </div>
+                          <div style={{ textAlign: 'right' }}>
+                            {schedule.price && (
+                              <div style={{ fontWeight: 700, color: 'var(--primary-600)' }}>
+                                {formatPrice(schedule.price)}
+                              </div>
+                            )}
+                            {selectedSchedule?.id === schedule.id && (
+                              <span style={{ color: 'var(--success-500)', fontSize: '0.875rem' }}>✅ เลือกแล้ว</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -464,7 +520,7 @@ export default function BookingPage() {
                       <span><Truck size={14} /> {tour.transportType}</span>
                     </div>
                     <div className="tour-date-shopee">
-                      <Calendar size={14} /> {formatDate(travelDate)}
+                      <Calendar size={14} /> {selectedSchedule ? formatDate(selectedSchedule.startDate) : 'ยังไม่ได้เลือกรอบ'}
                     </div>
                   </div>
                   <div className="tour-price-shopee">

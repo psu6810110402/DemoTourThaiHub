@@ -1,9 +1,10 @@
+import { useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Clock, Truck, Calendar, Hotel, Users } from 'lucide-react';
+import { Clock, Truck, Calendar, Hotel, Users, CalendarDays } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
-import { getTourById, getReviews } from '../data';
-import { formatPrice, formatDate, getSeatStatusClass, getSeatStatusText } from '../utils/helpers';
+import { getTourById, getReviews, getAvailableSchedules } from '../data';
+import { formatPrice, formatDate } from '../utils/helpers';
 import { useWishlist } from '../hooks/useWishlist';
 import { useAuth } from '../context/AuthContext';
 
@@ -18,6 +19,10 @@ export default function TourDetailPage() {
 
   const reviews = getReviews(tour.id);
   const inWishlist = isInWishlist(tour.id);
+  
+  // Get available schedules for this tour
+  const availableSchedules = useMemo(() => getAvailableSchedules(tour.id), [tour.id]);
+  const totalAvailableSeats = availableSchedules.reduce((sum, s) => sum + (s.maxSeats - s.bookedSeats), 0);
 
   const handleBook = () => {
     if (isLoggedIn) navigate(`/booking/${tour.id}`);
@@ -85,13 +90,66 @@ export default function TourDetailPage() {
             {/* Booking Sidebar */}
             <div className="tour-booking-card">
               <div className="tour-price-display">{formatPrice(tour.price)}<span>/คน</span></div>
-              <div className={`tour-meta-item ${getSeatStatusClass(tour.availableSeats, tour.maxSeats)}`}>
-                <Users size={16} /> {getSeatStatusText(tour.availableSeats)}
+              
+              {/* Available Schedules */}
+              <div style={{ marginTop: 16 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                  <CalendarDays size={18} />
+                  <span style={{ fontWeight: 600 }}>รอบที่เปิดให้จอง ({availableSchedules.length})</span>
+                </div>
+                
+                {availableSchedules.length === 0 ? (
+                  <div style={{ padding: 16, background: 'var(--gray-50)', borderRadius: 8, textAlign: 'center' }}>
+                    <p style={{ color: 'var(--gray-500)', margin: 0 }}>ไม่มีรอบที่เปิดให้จองในขณะนี้</p>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 200, overflowY: 'auto' }}>
+                    {availableSchedules.slice(0, 3).map(schedule => (
+                      <div key={schedule.id} style={{ 
+                        padding: 12, 
+                        background: 'var(--gray-50)', 
+                        borderRadius: 8,
+                        border: '1px solid var(--gray-200)'
+                      }}>
+                        <div style={{ fontWeight: 500, marginBottom: 4 }}>
+                          📅 {formatDate(schedule.startDate)}
+                          {schedule.startDate !== schedule.endDate && ` - ${formatDate(schedule.endDate)}`}
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontSize: '0.875rem', color: 'var(--gray-600)' }}>
+                            <Users size={14} style={{ display: 'inline', marginRight: 4 }} />
+                            ว่าง {schedule.maxSeats - schedule.bookedSeats} ที่นั่ง
+                          </span>
+                          {schedule.price && (
+                            <span style={{ fontWeight: 600, color: 'var(--primary-600)' }}>
+                              {formatPrice(schedule.price)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                    {availableSchedules.length > 3 && (
+                      <p style={{ textAlign: 'center', color: 'var(--primary-500)', fontSize: '0.875rem', margin: 0 }}>
+                        + อีก {availableSchedules.length - 3} รอบ
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
-              {tour.availableSeats > 0 ? (
-                <button className="btn btn-primary btn-lg" style={{ width: '100%', marginTop: 20 }} onClick={handleBook}>📅 จองทัวร์นี้เลย</button>
+              
+              <div style={{ marginTop: 16, padding: '12px 0', borderTop: '1px solid var(--gray-200)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ color: 'var(--gray-600)' }}>ที่นั่งว่างทั้งหมด</span>
+                  <span style={{ fontWeight: 600, color: totalAvailableSeats > 0 ? 'var(--success-500)' : 'var(--error-500)' }}>
+                    {totalAvailableSeats} ที่นั่ง
+                  </span>
+                </div>
+              </div>
+              
+              {totalAvailableSeats > 0 ? (
+                <button className="btn btn-primary btn-lg" style={{ width: '100%', marginTop: 16 }} onClick={handleBook}>📅 จองทัวร์นี้เลย</button>
               ) : (
-                <button className="btn btn-secondary btn-lg" style={{ width: '100%', marginTop: 20 }} disabled>ทัวร์เต็มแล้ว</button>
+                <button className="btn btn-secondary btn-lg" style={{ width: '100%', marginTop: 16 }} disabled>ทัวร์เต็มแล้ว</button>
               )}
               <p style={{ textAlign: 'center', color: 'var(--gray-500)', fontSize: '0.875rem', marginTop: 16 }}>📞 สอบถาม: 02-xxx-xxxx</p>
             </div>
